@@ -3,10 +3,13 @@
 import json
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.loader import DATA_INTEGRATIONS
 
 from custom_components import litellm_router
 from custom_components.litellm_router.const import DOMAIN
@@ -42,6 +45,37 @@ async def test_reload_code_replaces_the_modules(hass, aioclient_mock, entry) -> 
     assert hass.services.has_service(DOMAIN, "reload_code")
     assert type(entry.runtime_data) is sys.modules[PACKAGE].LiteLLMRuntimeData
     assert type(entry.runtime_data) is not old[PACKAGE].LiteLLMRuntimeData
+
+
+async def test_reload_code_refreshes_the_integration_record(hass, aioclient_mock, entry) -> None:
+    mock_proxy(aioclient_mock, metrics_text(req(LOCAL, "qwen-local", 4)))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    old = hass.data[DATA_INTEGRATIONS][DOMAIN]
+
+    with patch(
+        "custom_components.litellm_router.async_invalidate_translations"
+    ) as invalidate:
+        await hass.services.async_call(DOMAIN, "reload_code", {}, blocking=True)
+    await hass.async_block_till_done(wait_background_tasks=True)
+
+    assert hass.data[DATA_INTEGRATIONS][DOMAIN] is not old
+    invalidate.assert_called_once_with(hass, {DOMAIN})
+
+
+async def test_reload_code_refuses_when_the_files_are_not_accepted(
+    hass, aioclient_mock, entry
+) -> None:
+    mock_proxy(aioclient_mock, metrics_text(req(LOCAL, "qwen-local", 4)))
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    with patch(
+        "custom_components.litellm_router.async_get_custom_components",
+        return_value={},
+    ), pytest.raises(HomeAssistantError, match="does not accept the files"):
+        await hass.services.async_call(DOMAIN, "reload_code", {}, blocking=True)
 
 
 async def test_reload_clears_only_marketplaces_running_version_repairs(hass, monkeypatch):
