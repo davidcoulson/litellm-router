@@ -1,2 +1,3 @@
-# reload_code: For development. Unloads LiteLLM Router, imports its Python files from disk again and sets it up, so a code change takes effect without restarting Home Assistant. Config flow and manifest changes still need a restart.
 reload_code:
+  name: Reload code
+  description: Load this integration's Python files from disk again, without restarting Home Assistant.
